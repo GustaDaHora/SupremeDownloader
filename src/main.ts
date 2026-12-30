@@ -11,7 +11,7 @@ type Progress = { percent: number; speed: string; eta: string };
 const app = document.querySelector<HTMLDivElement>("#app")!;
 app.innerHTML = `
   <main class="shell">
-    <header class="topbar"><div class="brand-mark">↓</div><div><p class="eyebrow">SUPREME DOWNLOADER</p><h1>Seu conteúdo, do seu jeito.</h1></div><span class="version">V2</span></header>
+    <header class="topbar"><div class="brand-mark">↓</div><div><p class="eyebrow">SUPREME DOWNLOADER</p><h1>Seu conteúdo, do seu jeito.</h1></div><button id="options-button" class="secondary options-button" aria-expanded="false">Opções ▾</button><div id="options-menu" class="options-menu hidden"><button id="debug-log" class="menu-option">Debug</button></div><span class="version">V2</span></header>
     <aside id="update-card" class="update-card hidden"><div class="update-copy"><b id="update-title">Atualização disponível</b><small id="update-detail">Baixando em segundo plano…</small></div><button id="apply-update" class="secondary hidden">Reiniciar para atualizar</button></aside>
     <section class="panel">
       <div class="section-title"><span class="step">01</span><div><h2>Origem</h2><p>Cole o link do vídeo ou transmissão.</p></div></div>
@@ -35,18 +35,38 @@ app.innerHTML = `
   </main>`;
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+byId<HTMLButtonElement>("options-button").addEventListener("click", () => {
+  const menu = byId("options-menu");
+  const open = menu.classList.toggle("hidden") === false;
+  byId("options-button").setAttribute("aria-expanded", String(open));
+});
+byId<HTMLButtonElement>("debug-log").addEventListener("click", async () => {
+  try {
+    const path = await invoke<string>("export_debug_log");
+    showNotice(`Log salvo em ${path} e aberto.`, "success");
+  } catch (error) { showNotice(`Falha ao exportar log: ${String(error)}`, "error"); }
+});
 let directory = "";
 let busy = false;
 const downloadButton = byId<HTMLButtonElement>("download");
 const notice = byId<HTMLDivElement>("notice");
 let pendingUpdate: Update | null = null;
 
+function record(message: unknown) {
+  const line = `[${new Date().toISOString()}] ${String(message)}`;
+  void invoke("log_frontend", { message: line }).catch(() => {});
+}
+window.addEventListener("error", (event) => record(`Uncaught error: ${event.message} (${event.filename}:${event.lineno})`));
+window.addEventListener("unhandledrejection", (event) => record(`Unhandled rejection: ${String(event.reason)}`));
+
 function showNotice(text: string, kind = "info") {
+  record(`[${kind}] ${text}`);
   notice.textContent = text;
   notice.className = `notice ${kind}`;
 }
 
 try {
+  record("Aplicativo iniciado; verificando dependências.");
   const status = await invoke<ToolStatus>("tool_status");
   directory = status.default_directory;
   byId("folder-label").textContent = directory;
@@ -87,6 +107,7 @@ async function checkForUpdates() {
     byId("update-detail").textContent = "O download terminou e a assinatura foi validada.";
     byId<HTMLButtonElement>("apply-update").classList.remove("hidden");
   } catch (error) {
+    record(`Falha ao verificar/baixar atualização: ${String(error)}`);
     console.warn("Falha ao verificar/baixar atualização:", error);
     byId("update-card").classList.add("hidden");
   }

@@ -1,11 +1,12 @@
 {
   "name": "supreme-downloader",
   "private": true,
-  "version": "2.0.1",
+  "version": "2.0.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:arch": "tauri build --bundles pacman",
     "tauri": "tauri"
   },
   "dependencies": {

@@ -1,10 +1,50 @@
+use tauri_plugin_opener::OpenerExt;
 use serde::Serialize;
 use std::{
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
+    sync::{Mutex, OnceLock},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 use tauri::{Emitter, Manager};
+
+
+static LOG_FILE: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
+
+fn append_log(message: &str) {
+    let Some(log) = LOG_FILE.get() else { return; };
+    if let Ok(mut guard) = log.lock() {
+        if let Some(file) = guard.as_mut() {
+            let _ = writeln!(file, "{} {message}", chrono_like_timestamp());
+            let _ = file.flush();
+        }
+    }
+}
+
+fn chrono_like_timestamp() -> String {
+    // System timestamp formatted without another dependency; UNIX seconds keep logs sortable.
+    format!("[{}]", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default())
+}
+
+#[tauri::command]
+fn log_frontend(message: String) {
+    append_log(&format!("[frontend] {}", message.chars().take(4000).collect::<String>()));
+}
+
+#[tauri::command]
+fn export_debug_log(app: tauri::AppHandle) -> Result<String, String> {
+    let source = app.path().app_log_dir().map_err(|e| e.to_string())?.join("application.log");
+    let destination = app.path().document_dir().map_err(|e| e.to_string())?.join("SupremeDownloader-debug.txt");
+    std::fs::create_dir_all(destination.parent().ok_or("Pasta Documents inválida")?).map_err(|e| e.to_string())?;
+    if source.is_file() {
+        std::fs::copy(&source, &destination).map_err(|e| format!("Não foi possível copiar o log: {e}"))?;
+    } else {
+        std::fs::write(&destination, "Nenhum log foi registrado nesta sessão.
+").map_err(|e| e.to_string())?;
+    }
+    let _ = app.opener().open_path(destination.to_string_lossy().into_owned(), None::<&str>);
+    Ok(destination.to_string_lossy().into_owned())
+}
 
 #[derive(Serialize)]
 struct ToolStatus {
@@ -86,39 +126,35 @@ fn tool_status(app: tauri::AppHandle) -> Result<ToolStatus, String> {
 
 fn download_asset(url: &str, destination: &Path) -> Result<(), String> {
     eprintln!("[tool-install] download starting: {url}");
-    let status = Command::new("curl")
-        .args([
-            "--fail",
-            "--location",
-            "--retry",
-            "3",
-            "--silent",
-            "--show-error",
-            "--output",
-        ])
-        .arg(destination)
-        .arg(url)
-        .status()
-        .map_err(|e| format!("Não foi possível iniciar curl: {e}"))?;
-    if status.success() {
-        let bytes = std::fs::metadata(destination).map(|m| m.len()).unwrap_or(0);
-        eprintln!(
-            "[tool-install] download complete: {bytes} bytes -> {}",
-            destination.display()
-        );
-        if bytes == 0 {
-            return Err("O arquivo baixado está vazio.".into());
-        }
-        Ok(())
-    } else {
-        eprintln!("[tool-install] download failed: status={status}");
-        Err(format!(
-            "Download do componente falhou ({status}). Verifique sua conexão."
-        ))
+    append_log(&format!("[tool-install] download starting: {url}"));
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("SupremeDownloader/2.0")
+        .timeout(std::time::Duration::from_secs(900))
+        .build()
+        .map_err(|e| format!("Não foi possível preparar o download: {e}"))?;
+    let mut response = client
+        .get(url)
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(|e| format!("Falha ao baixar componente de {url}: {e}"))?;
+    let mut file = std::fs::File::create(destination)
+        .map_err(|e| format!("Não foi possível gravar {}: {e}", destination.display()))?;
+    let bytes = std::io::copy(&mut response, &mut file)
+        .map_err(|e| format!("Download incompleto de {url}: {e}"))?;
+    file.flush()
+        .map_err(|e| format!("Falha ao finalizar o arquivo: {e}"))?;
+    eprintln!(
+        "[tool-install] download complete: {bytes} bytes -> {}",
+        destination.display()
+    );
+    if bytes == 0 {
+        return Err("O arquivo baixado está vazio.".into());
     }
+    Ok(())
 }
 
 fn install_tools(app: &tauri::AppHandle) -> Result<(), String> {
+    append_log(&format!("[tool-install] started platform={} arch={}", std::env::consts::OS, std::env::consts::ARCH));
     eprintln!(
         "[tool-install] started; platform={} arch={}",
         std::env::consts::OS,
@@ -194,6 +230,7 @@ fn install_tools(app: &tauri::AppHandle) -> Result<(), String> {
             .map_err(|e| e.to_string())?
             .join("tool-install");
         std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+        append_log("[tool-install] downloading yt-dlp");
         let _ = app.emit("tools-install-progress", "Baixando yt-dlp…");
         #[cfg(target_os = "windows")]
         let ytdlp_url = if cfg!(target_arch = "aarch64") {
@@ -219,6 +256,7 @@ fn install_tools(app: &tauri::AppHandle) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
         }
 
+        append_log("[tool-install] downloading FFmpeg");
         let _ = app.emit(
             "tools-install-progress",
             "Baixando FFmpeg (o pacote tem cerca de 60–200 MB)…",
@@ -312,6 +350,7 @@ fn install_tools(app: &tauri::AppHandle) -> Result<(), String> {
         }
         let _ = std::fs::remove_dir_all(temp);
         eprintln!("[tool-install] completed successfully");
+        append_log("[tool-install] completed successfully");
         let _ = app.emit("tools-install-finished", ());
         Ok(())
     }
@@ -361,6 +400,7 @@ fn sanitize_filename(name: &str) -> String {
 
 #[tauri::command]
 fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(), String> {
+    append_log("[download] request received");
     let url = request.url.trim();
     let filename = sanitize_filename(&request.filename);
     if url.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -432,7 +472,7 @@ fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(),
         .stderr(Stdio::piped());
     let mut child = command
         .spawn()
-        .map_err(|e| format!("Não foi possível iniciar yt-dlp: {e}"))?;
+        .map_err(|e| { append_log(&format!("[download] spawn failed: {e}")); format!("Não foi possível iniciar yt-dlp: {e}") })?;
     let stderr = child
         .stderr
         .take()
@@ -456,12 +496,15 @@ fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(),
         }
         match child.wait() {
             Ok(status) if status.success() => {
+                append_log("[download] completed successfully");
                 let _ = app_handle.emit("download-finished", ());
             }
             Ok(status) => {
+                append_log(&format!("[download] yt-dlp exited with {status}"));
                 let _ = app_handle.emit("download-error", format!("yt-dlp terminou com código {status}. Confira se ffmpeg está instalado para conversão/mesclagem."));
             }
             Err(error) => {
+                append_log(&format!("[download] wait failed: {error}"));
                 let _ = app_handle.emit("download-error", error.to_string());
             }
         }
@@ -472,14 +515,21 @@ fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(),
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            let log_path = app.path().app_log_dir()?.join("application.log");
+            std::fs::create_dir_all(log_path.parent().ok_or("Log directory missing")?)?;
+            let file = std::fs::OpenOptions::new().create(true).append(true).open(&log_path)?;
+            let _ = LOG_FILE.set(Mutex::new(Some(file)));
+            append_log(&format!("[app] started os={} arch={}", std::env::consts::OS, std::env::consts::ARCH));
             if std::env::var_os("SUPREME_DOWNLOADER_INSTALL_ON_START").is_some() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     if let Err(error) = install_tools(&handle) {
                         eprintln!("[tool-install] fatal: {error}");
+                        append_log(&format!("[tool-install] fatal: {error}"));
                         let _ = handle.emit("tools-install-error", error);
                     }
                 });
@@ -489,7 +539,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             tool_status,
             install_managed_tools,
-            start_download
+            start_download,
+            log_frontend,
+            export_debug_log
         ])
         .run(tauri::generate_context!())
         .expect("failed to start Supreme Downloader");

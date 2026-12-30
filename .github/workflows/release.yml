@@ -40,3 +40,38 @@ jobs:
           prerelease: false
           uploadUpdaterJson: true
           tauriScript: npm run tauri
+
+  build-arch:
+    needs: publish
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native Arch Linux package
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          docker run --rm \
+            -e TAURI_SIGNING_PRIVATE_KEY \
+            -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
+            -v "$GITHUB_WORKSPACE:/work" -w /work \
+            archlinux:base-devel bash -lc '
+              pacman -Syu --noconfirm nodejs npm rustup webkit2gtk-4.1 gtk3 librsvg curl file openssl pkgconf
+              useradd -m builder
+              chown -R builder:builder /work
+              runuser -u builder -- bash -lc "
+                rustup toolchain install stable
+                rustup default stable
+                npm ci
+                npm run build:arch
+                cd /work/src-tauri/target/release/bundle/pacman
+                makepkg --nodeps --noconfirm
+              "
+            '
+      - uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: src-tauri/target/release/bundle/pacman/*.pkg.tar.zst
+          fail_on_unmatched_files: true

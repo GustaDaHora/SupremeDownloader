@@ -51,4 +51,15 @@ Para criar os alvos Android a partir de uma instalação nova do Rust, siga a se
 
 ## GitHub Releases e assinatura do updater
 
-O updater consulta `GustaDaHora/SupremeDownloader`. O workflow `.github/workflows/release.yml` publica builds Windows/Linux e gera `latest.json` quando uma tag `v*` é enviada. Antes de criar a primeira release, configure o secret de Actions `TAURI_SIGNING_PRIVATE_KEY` com o conteúdo da chave privada local `~/.tauri/SupremeDownloader.key`. Essa chave não tem senha. Guarde uma cópia segura e nunca a versione: perder ou trocar a chave impede instalações existentes de aceitar atualizações futuras.
+O updater consulta `GustaDaHora/SupremeDownloader`. O workflow `.github/workflows/release.yml` publica builds Windows/Linux e gera `latest.json` quando uma tag `v*` é enviada. O secret `TAURI_SIGNING_PRIVATE_KEY` já está configurado no GitHub Actions. A chave privada local está em `~/.tauri/SupremeDownloader.key`, sem senha. Guarde uma cópia segura e nunca a versione: perder ou trocar a chave impede instalações existentes de aceitar atualizações futuras.
+
+## Pacote nativo para Arch Linux
+
+O pacote `.pkg.tar.zst` precisa ser criado em Arch Linux, onde `makepkg` está disponível. Instale os pré-requisitos do Tauri para Arch, `base-devel`, Node.js/npm e Rust; então rode:
+
+```sh
+npm ci
+npm run build:arch
+```
+
+O Tauri gera o pacote Pacman com o executável em `/usr/bin` e um arquivo `.desktop` para o menu de aplicativos. Instale o artefato gerado com `sudo pacman -U src-tauri/target/release/bundle/pacman/*.pkg.tar.zst`. A release do GitHub ainda publica `.deb`, `.rpm` e AppImage; publicar automaticamente o pacote Pacman requer uma etapa de build em runner Arch Linux.
