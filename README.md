@@ -18,7 +18,7 @@ No desktop, o aplicativo consulta `latest.json` em Releases do GitHub ao iniciar
 
 Para publicar uma release, aumente a versão em `src-tauri/tauri.conf.json` e `package.json`, crie uma tag `vX.Y.Z` e envie a tag ao GitHub. O workflow `.github/workflows/release.yml` compila Linux e Windows, assina os artefatos e publica `latest.json`.
 
-O updater exige assinatura criptográfica. A chave privada fica fora do repositório; nunca a versione. Antes de publicar, configure o endereço real do seu repositório em `src-tauri/tauri.conf.json` (substitua `YOUR_GITHUB_USERNAME` e, se necessário, `Supreme-Downloader`). Adicione o conteúdo da chave privada como secret `TAURI_SIGNING_PRIVATE_KEY` nas Actions do seu repositório. Se a chave tiver senha, configure também `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Perder ou trocar a chave privada impede que instalações existentes aceitem futuras atualizações; mantenha uma cópia segura.
+O updater exige assinatura criptográfica. A chave privada fica fora do repositório em `~/.tauri/SupremeDownloader.key`; nunca a versione. O endpoint já aponta para `GustaDaHora/SupremeDownloader`, e o secret `TAURI_SIGNING_PRIVATE_KEY` foi cadastrado nas Actions desse repositório. A chave não tem senha. Perder ou trocar a chave privada impede que instalações existentes aceitem futuras atualizações; mantenha uma cópia segura.
 
 ## Desenvolvimento
 
@@ -48,3 +48,7 @@ Para criar os alvos Android a partir de uma instalação nova do Rust, siga a se
 ## Contrato do backend
 
 `tool_status` verifica ferramentas e diretório padrão. `start_download` valida URL/nome/caminho, inicia `yt-dlp` e emite `download-progress`, `download-status`, `download-finished` ou `download-error` para a janela. A UI restringe o acesso IPC aos comandos e ao seletor nativo de diretório.
+
+## GitHub Releases e assinatura do updater
+
+O updater consulta `GustaDaHora/SupremeDownloader`. O workflow `.github/workflows/release.yml` publica builds Windows/Linux e gera `latest.json` quando uma tag `v*` é enviada. Antes de criar a primeira release, configure o secret de Actions `TAURI_SIGNING_PRIVATE_KEY` com o conteúdo da chave privada local `~/.tauri/SupremeDownloader.key`. Essa chave não tem senha. Guarde uma cópia segura e nunca a versione: perder ou trocar a chave impede instalações existentes de aceitar atualizações futuras.
