@@ -10,6 +10,21 @@ use tauri::{Emitter, Manager};
 
 
 static LOG_FILE: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
+// Lock em memória: é liberado sozinho se o app for fechado no meio da instalação.
+static INSTALL_LOCK: Mutex<()> = Mutex::new(());
+
+/// Cria um `Command` sem abrir janela de terminal no Windows.
+fn new_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
 
 fn append_log(message: &str) {
     let Some(log) = LOG_FILE.get() else { return; };
@@ -97,7 +112,7 @@ fn tool_works(path: &Path) -> bool {
     } else {
         "--version"
     };
-    Command::new(path)
+    new_command(path)
         .arg(arg)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -160,36 +175,13 @@ fn install_tools(app: &tauri::AppHandle) -> Result<(), String> {
         std::env::consts::OS,
         std::env::consts::ARCH
     );
-    let lock_path = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("tool-install.lock");
-    std::fs::create_dir_all(lock_path.parent().ok_or("Caminho de cache inválido.")?)
-        .map_err(|e| e.to_string())?;
-    let _lock = match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&lock_path)
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            eprintln!("[tool-install] another installation is already running; skipping duplicate request");
+    let _lock = match INSTALL_LOCK.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
             return Err("A instalação já está em andamento.".into());
         }
-        Err(error) => {
-            return Err(format!(
-                "Não foi possível criar o bloqueio da instalação: {error}"
-            ))
-        }
     };
-    struct LockCleanup(PathBuf);
-    impl Drop for LockCleanup {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.0);
-        }
-    }
-    let _cleanup = LockCleanup(lock_path);
     #[cfg(target_os = "android")]
     {
         let _ = app;
@@ -285,20 +277,14 @@ fn install_tools(app: &tauri::AppHandle) -> Result<(), String> {
         {
             let extracted = temp.join("ffmpeg-extracted");
             std::fs::create_dir_all(&extracted).map_err(|e| e.to_string())?;
-            let status = Command::new("powershell")
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    "Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force",
-                ])
-                .arg(&archive)
-                .arg(&extracted)
-                .status()
-                .map_err(|e| e.to_string())?;
-            if !status.success() {
-                return Err("Não foi possível extrair o pacote FFmpeg.".into());
-            }
+            let input = std::fs::File::open(&archive)
+                .map_err(|e| format!("Não foi possível abrir o arquivo FFmpeg: {e}"))?;
+            zip::ZipArchive::new(input)
+                .and_then(|mut zip| zip.extract(&extracted))
+                .map_err(|error| {
+                    append_log(&format!("[tool-install] FFmpeg extraction failed: {error}"));
+                    format!("Não foi possível extrair o pacote FFmpeg: {error}")
+                })?;
             for executable in ["ffmpeg.exe", "ffprobe.exe"] {
                 let found = find_file(&extracted, executable)
                     .ok_or_else(|| format!("{executable} não veio no pacote."))?;
@@ -317,11 +303,15 @@ fn install_tools(app: &tauri::AppHandle) -> Result<(), String> {
                 append_log(&format!("[tool-install] FFmpeg extraction failed: {error}"));
                 format!("Não foi possível extrair o pacote FFmpeg: {error}")
             })?;
-            let found = find_file(&extracted, "ffmpeg").ok_or("ffmpeg não veio no pacote.")?;
-            std::fs::copy(found, bin.join("ffmpeg")).map_err(|e| e.to_string())?;
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(bin.join("ffmpeg"), std::fs::Permissions::from_mode(0o755))
-                .map_err(|e| e.to_string())?;
+            for executable in ["ffmpeg", "ffprobe"] {
+                let found = find_file(&extracted, executable)
+                    .ok_or_else(|| format!("{executable} não veio no pacote."))?;
+                let destination = bin.join(executable);
+                std::fs::copy(found, &destination).map_err(|e| e.to_string())?;
+                std::fs::set_permissions(destination, std::fs::Permissions::from_mode(0o755))
+                    .map_err(|e| e.to_string())?;
+            }
         }
         let final_ytdlp = bin.join(if cfg!(windows) {
             "yt-dlp.exe"
@@ -421,8 +411,13 @@ fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(),
     }
 
     let output = PathBuf::from(request.directory).join(format!("{filename}.%(ext)s"));
-    let mut command = Command::new(ytdlp);
-    command.arg("--ffmpeg-location").arg(ffmpeg);
+    let mut command = new_command(ytdlp);
+    // Só informa o caminho da cópia gerenciada. Com o nome "ffmpeg" puro, o yt-dlp
+    // procura um arquivo com esse nome em vez de consultar o PATH.
+    if ffmpeg.is_absolute() {
+        command.arg("--ffmpeg-location").arg(ffmpeg);
+    }
+    command.arg("--encoding").arg("utf-8");
     command.arg("--newline").arg("--no-playlist").arg("--retries").arg("10")
         .arg("--fragment-retries").arg("10").arg("--concurrent-fragments").arg("16")
         .arg("--progress-template").arg("download:PROGRESS:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s")
@@ -466,18 +461,35 @@ fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(),
     }
     command
         .arg(url)
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command
         .spawn()
         .map_err(|e| { append_log(&format!("[download] spawn failed: {e}")); format!("Não foi possível iniciar yt-dlp: {e}") })?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("Falha ao ler progresso do download.")?;
     let stderr = child
         .stderr
         .take()
-        .ok_or("Falha ao ler progresso do download.")?;
+        .ok_or("Falha ao ler erros do download.")?;
     let app_handle = app.clone();
     std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().flatten() {
+        // stderr é lido em paralelo para que nenhum dos dois pipes encha e trave o yt-dlp.
+        let error_app = app_handle.clone();
+        let error_reader = std::thread::spawn(move || {
+            let mut last_error = None;
+            for_each_line(stderr, |line| {
+                append_log(&format!("[yt-dlp] {line}"));
+                if line.starts_with("ERROR:") {
+                    last_error = Some(line.to_string());
+                }
+                let _ = error_app.emit("download-status", line);
+            });
+            last_error
+        });
+        for_each_line(stdout, |line| {
             if let Some(data) = line.strip_prefix("PROGRESS:") {
                 let fields: Vec<&str> = data.split('|').collect();
                 let percent = fields
@@ -488,10 +500,11 @@ fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(),
                     .parse::<f32>()
                     .unwrap_or(0.0);
                 let _ = app_handle.emit("download-progress", serde_json::json!({"percent": percent, "speed": fields.get(1).unwrap_or(&""), "eta": fields.get(2).unwrap_or(&"")}));
-            } else if !line.trim().is_empty() {
+            } else {
                 let _ = app_handle.emit("download-status", line);
             }
-        }
+        });
+        let last_error = error_reader.join().ok().flatten();
         match child.wait() {
             Ok(status) if status.success() => {
                 append_log("[download] completed successfully");
@@ -499,7 +512,9 @@ fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(),
             }
             Ok(status) => {
                 append_log(&format!("[download] yt-dlp exited with {status}"));
-                let _ = app_handle.emit("download-error", format!("yt-dlp terminou com código {status}. Confira se ffmpeg está instalado para conversão/mesclagem."));
+                let message = last_error
+                    .unwrap_or_else(|| format!("yt-dlp terminou com {status}. Veja o log em Opções > Debug."));
+                let _ = app_handle.emit("download-error", message);
             }
             Err(error) => {
                 append_log(&format!("[download] wait failed: {error}"));
@@ -508,6 +523,20 @@ fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(),
         }
     });
     Ok(())
+}
+
+/// Lê linha a linha tolerando bytes que não são UTF-8 (comum no console do Windows).
+fn for_each_line(reader: impl std::io::Read, mut handle: impl FnMut(&str)) {
+    let mut reader = BufReader::new(reader);
+    let mut buffer = Vec::new();
+    while matches!(reader.read_until(b'\n', &mut buffer), Ok(n) if n > 0) {
+        let line = String::from_utf8_lossy(&buffer);
+        let line = line.trim_end();
+        if !line.is_empty() {
+            handle(line);
+        }
+        buffer.clear();
+    }
 }
 
 pub fn run() {
