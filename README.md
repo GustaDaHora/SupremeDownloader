@@ -1,0 +1,50 @@
+# Supreme Downloader
+
+Aplicativo multiplataforma em Tauri v2 com interface em TypeScript e backend Rust. Mantém os três modos de `original.py` (vídeo, MP3 e vídeo com áudio), limite opcional de resolução, progresso e escolha do destino em desktop. O botão **Instalar / atualizar** baixa ferramentas para a pasta de dados do aplicativo, verifica os executáveis e o downloader passa a preferi-los. Se já houver ferramentas no `PATH`, elas continuam sendo usadas quando não houver cópia gerenciada.
+
+## Plataformas
+
+- **Windows:** instalação gerenciada para x64 e ARM64, com yt-dlp oficial e build estático de FFmpeg.
+- **Arch Linux:** instalação gerenciada para x86_64 e aarch64; também reconhece ferramentas do sistema pelo `PATH`. O Arch ainda precisa das dependências nativas de desenvolvimento do Tauri.
+- **Android:** interface e código permanecem na mesma base, mas o botão de instalação fica desativado. É necessário compilar yt-dlp/Python/runtime JS e FFmpeg para Android, empacotar as bibliotecas por ABI (arm64-v8a, armeabi-v7a e/ou x86_64) e resolver o armazenamento com APIs Android. Executáveis Linux não rodam no Android. Não há instalador Android implementado nesta etapa.
+
+As ferramentas são baixadas das publicações oficiais do [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) e de [FFmpeg Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases). A instalação automática precisa de conexão à internet e usa `curl` (no Windows, o curl incluído no sistema) e `tar` no Linux para extrair o pacote FFmpeg. O build Windows do FFmpeg é grande (aproximadamente 200 MB); o Linux também baixa um pacote de dezenas de MB.
+
+O suporte a cookies do Opera GX/Chrome da versão Tkinter não foi migrado: cookies do navegador desktop não podem ser presumidos em outras plataformas, especialmente no Android. Conteúdo público continua usando o fluxo normal do yt-dlp.
+
+## Atualizações automáticas
+
+No desktop, o aplicativo consulta `latest.json` em Releases do GitHub ao iniciar. Quando existe uma versão nova, baixa o pacote assinado em segundo plano e apresenta **Reiniciar para atualizar**. A instalação é aplicada e o app reinicia; no Windows, o instalador de atualização pode encerrar o processo para concluir. O plugin oficial do updater não instala atualizações em Android.
+
+Para publicar uma release, aumente a versão em `src-tauri/tauri.conf.json` e `package.json`, crie uma tag `vX.Y.Z` e envie a tag ao GitHub. O workflow `.github/workflows/release.yml` compila Linux e Windows, assina os artefatos e publica `latest.json`.
+
+O updater exige assinatura criptográfica. A chave privada fica fora do repositório; nunca a versione. Antes de publicar, configure o endereço real do seu repositório em `src-tauri/tauri.conf.json` (substitua `YOUR_GITHUB_USERNAME` e, se necessário, `Supreme-Downloader`). Adicione o conteúdo da chave privada como secret `TAURI_SIGNING_PRIVATE_KEY` nas Actions do seu repositório. Se a chave tiver senha, configure também `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Perder ou trocar a chave privada impede que instalações existentes aceitem futuras atualizações; mantenha uma cópia segura.
+
+## Desenvolvimento
+
+Requisitos: Node.js, npm e Rust. Para Tauri no Linux, instale também as dependências descritas no [guia oficial](https://v2.tauri.app/start/prerequisites/). Para Android, instale Android Studio, SDK/NDK e configure `JAVA_HOME` e `NDK_HOME` conforme o [guia de pré-requisitos](https://v2.tauri.app/start/prerequisites/#android).
+
+```sh
+npm install
+npm run tauri dev
+```
+
+Build de desktop:
+
+```sh
+npm run tauri build
+```
+
+Build Android (em ambiente configurado com Android SDK/NDK):
+
+```sh
+npm run tauri android init
+npm run tauri android dev
+npm run tauri android build
+```
+
+Para criar os alvos Android a partir de uma instalação nova do Rust, siga a seção Android do guia oficial do Tauri v2. Builds Windows devem ser feitas em Windows; Arch Linux deve ser compilado em um ambiente Linux com WebKitGTK disponível.
+
+## Contrato do backend
+
+`tool_status` verifica ferramentas e diretório padrão. `start_download` valida URL/nome/caminho, inicia `yt-dlp` e emite `download-progress`, `download-status`, `download-finished` ou `download-error` para a janela. A UI restringe o acesso IPC aos comandos e ao seletor nativo de diretório.
