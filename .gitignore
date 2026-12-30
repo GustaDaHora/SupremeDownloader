@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+
+# Frontend output
+/dist/
+/build/
+
+# Rust / Tauri build output
+/target/
+/src-tauri/target/
+/src-tauri/gen/schemas/
+
+# Android / Gradle generated output (keep source under src-tauri/gen/android)
+**/.gradle/
+**/local.properties
+**/captures/
+**/outputs/
+**/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+!.env.template
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.mobileprovision
+*.key
+*.key.pub
+
+# Local app downloads and temporary media
+/midia/
+/downloads/
+*.part
+*.ytdl
+*.temp
+
+# Logs and crash dumps
+*.log
+*.dmp
+hs_err_pid*
+
+# IDE settings
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Keep npm and Cargo lockfiles tracked for reproducible builds.
