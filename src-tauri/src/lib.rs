@@ -309,16 +309,14 @@ fn install_tools(app: &tauri::AppHandle) -> Result<(), String> {
         {
             let extracted = temp.join("ffmpeg-extracted");
             std::fs::create_dir_all(&extracted).map_err(|e| e.to_string())?;
-            let status = Command::new("tar")
-                .arg("-xJf")
-                .arg(&archive)
-                .arg("-C")
-                .arg(&extracted)
-                .status()
-                .map_err(|e| format!("Não foi possível extrair FFmpeg: {e}"))?;
-            if !status.success() {
-                return Err("Não foi possível extrair o pacote FFmpeg.".into());
-            }
+            let input = std::fs::File::open(&archive)
+                .map_err(|e| format!("Não foi possível abrir o arquivo FFmpeg: {e}"))?;
+            let decoder = xz2::read::XzDecoder::new(input);
+            let mut tarball = tar::Archive::new(decoder);
+            tarball.unpack(&extracted).map_err(|error| {
+                append_log(&format!("[tool-install] FFmpeg extraction failed: {error}"));
+                format!("Não foi possível extrair o pacote FFmpeg: {error}")
+            })?;
             let found = find_file(&extracted, "ffmpeg").ok_or("ffmpeg não veio no pacote.")?;
             std::fs::copy(found, bin.join("ffmpeg")).map_err(|e| e.to_string())?;
             use std::os::unix::fs::PermissionsExt;
