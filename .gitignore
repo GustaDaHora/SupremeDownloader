@@ -59,3 +59,9 @@ Thumbs.db
 Desktop.ini
 
 # Keep npm and Cargo lockfiles tracked for reproducible builds.
+*.patch
+
+# Ignore music and video files
+*.mp3
+*.wav
+*.mp4
