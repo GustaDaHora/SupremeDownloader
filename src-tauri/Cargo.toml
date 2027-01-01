@@ -1,6 +1,6 @@
 [package]
 name = "supreme-downloader"
-version = "2.1.0"
+version = "2.1.1"
 description = "Supreme Downloader"
 authors = ["Supreme Downloader"]
 edition = "2021"
