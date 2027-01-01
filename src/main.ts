@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { getVersion } from "@tauri-apps/api/app";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import "./style.css";
@@ -51,6 +53,7 @@ let busy = false;
 const downloadButton = byId<HTMLButtonElement>("download");
 const notice = byId<HTMLDivElement>("notice");
 let pendingUpdate: Update | null = null;
+let androidUpdateUrl: string | null = null;
 
 function record(message: unknown) {
   const line = `[${new Date().toISOString()}] ${String(message)}`;
@@ -82,12 +85,55 @@ try {
     byId<HTMLButtonElement>("choose-folder").classList.add("hidden");
     document.querySelector('.format-card input[value="video"]')?.closest(".format-card")?.classList.add("hidden");
     document.querySelector(".destination-copy small")!.textContent = "Pasta privada do aplicativo";
+    void checkForAndroidUpdate();
   } else {
     void checkForUpdates();
   }
 } catch (error) {
   byId("tools-status").textContent = "Não foi possível verificar as dependências";
   showNotice(String(error), "error");
+}
+
+type GithubRelease = {
+  tag_name: string;
+  prerelease: boolean;
+  assets: Array<{ name: string; browser_download_url: string }>;
+};
+
+function compareVersions(left: string, right: string) {
+  const parse = (version: string) => version.replace(/^v/, "").split(".").map((part) => Number.parseInt(part, 10));
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+    if (difference !== 0) return Math.sign(difference);
+  }
+  return 0;
+}
+
+async function checkForAndroidUpdate() {
+  try {
+    const response = await fetch("https://api.github.com/repos/GustaDaHora/SupremeDownloader/releases/latest", {
+      headers: { Accept: "application/vnd.github+json" },
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`GitHub respondeu ${response.status}`);
+    const release = await response.json() as GithubRelease;
+    const currentVersion = await getVersion();
+    if (release.prerelease || compareVersions(release.tag_name, currentVersion) <= 0) return;
+    const apk = release.assets.find((asset) => asset.name === `SupremeDownloader-${release.tag_name}-android-arm64-debug.apk`);
+    if (!apk) return;
+
+    androidUpdateUrl = apk.browser_download_url;
+    byId("update-card").classList.remove("hidden");
+    byId("update-title").textContent = `Atualização ${release.tag_name} disponível`;
+    byId("update-detail").textContent = "Toque para baixar. O Android pedirá confirmação para instalar.";
+    const button = byId<HTMLButtonElement>("apply-update");
+    button.textContent = "Baixar atualização";
+    button.classList.remove("hidden");
+  } catch (error) {
+    record(`Falha ao verificar atualização Android: ${String(error)}`);
+  }
 }
 
 async function checkForUpdates() {
@@ -117,6 +163,14 @@ async function checkForUpdates() {
 }
 
 byId<HTMLButtonElement>("apply-update").addEventListener("click", async () => {
+  if (androidUpdateUrl) {
+    try {
+      await openUrl(androidUpdateUrl);
+    } catch (error) {
+      byId("update-detail").textContent = `Não foi possível abrir o download: ${String(error)}`;
+    }
+    return;
+  }
   if (!pendingUpdate) return;
   const button = byId<HTMLButtonElement>("apply-update");
   button.disabled = true;

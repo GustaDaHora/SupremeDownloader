@@ -2,8 +2,8 @@ name: Android test APK
 
 on:
   push:
-    branches:
-      - master
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       tag_name:
@@ -30,10 +30,10 @@ jobs:
         with:
           script: |
             const requestedTag = process.env.REQUESTED_TAG?.trim();
-            const tag = requestedTag || (await github.rest.repos.getLatestRelease({
+            const tag = requestedTag || (context.ref_type === 'tag' ? context.ref_name : (await github.rest.repos.getLatestRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
-            })).data.tag_name;
+            })).data.tag_name);
             core.setOutput('tag', tag);
 
       - uses: actions/checkout@v4
