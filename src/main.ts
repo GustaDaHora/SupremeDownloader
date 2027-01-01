@@ -7,7 +7,8 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import "./style.css";
 
-type ToolStatus = { yt_dlp: boolean; ffmpeg: boolean; platform: string; default_directory: string };
+type ToolStatus = { yt_dlp: boolean; ffmpeg: boolean; platform: string; default_directory: string; directory_label: string };
+type DownloadLocation = { uri: string; label: string };
 type Progress = { percent: number; speed: string; eta: string };
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -72,7 +73,7 @@ try {
   record("Aplicativo iniciado; verificando dependências.");
   const status = await invoke<ToolStatus>("tool_status");
   directory = status.default_directory;
-  byId("folder-label").textContent = directory;
+  byId("folder-label").textContent = status.directory_label;
   byId("platform").textContent = status.platform;
   document.body.classList.toggle("android", status.platform === "android");
   const missing = [!status.yt_dlp && "yt-dlp", !status.ffmpeg && "FFmpeg"].filter(Boolean);
@@ -82,9 +83,9 @@ try {
   if (status.platform === "android") {
     byId("install-tools").textContent = "Atualizar yt-dlp";
     byId("tool-detail").textContent = "FFmpeg incluído no aplicativo. Toque para atualizar yt-dlp.";
-    byId<HTMLButtonElement>("choose-folder").classList.add("hidden");
+    byId<HTMLButtonElement>("choose-folder").textContent = "Alterar";
     document.querySelector('.format-card input[value="video"]')?.closest(".format-card")?.classList.add("hidden");
-    document.querySelector(".destination-copy small")!.textContent = "Pasta privada do aplicativo";
+    document.querySelector(".destination-copy small")!.textContent = "Os vídeos são salvos em Downloads ou na pasta escolhida";
     void checkForAndroidUpdate();
   } else {
     void checkForUpdates();
@@ -220,7 +221,15 @@ byId<HTMLButtonElement>("install-tools").addEventListener("click", async () => {
 
 byId<HTMLButtonElement>("choose-folder").addEventListener("click", async () => {
   if (byId("platform").textContent === "android") {
-    showNotice("O seletor nativo de pastas do Tauri não está disponível no Android. O arquivo será salvo no diretório padrão do aplicativo.", "warning");
+    try {
+      const selected = await invoke<DownloadLocation>("select_download_location");
+      directory = selected.uri;
+      byId("folder-label").textContent = selected.label;
+      showNotice(`Downloads serão salvos em ${selected.label}.`, "success");
+    } catch (error) {
+      if (String(error).includes("cancelada")) return;
+      showNotice(String(error), "error");
+    }
     return;
   }
   const selected = await open({ directory: true, multiple: false, title: "Pasta de destino" });

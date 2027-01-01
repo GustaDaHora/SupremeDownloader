@@ -25,6 +25,14 @@ pub fn init<R: Runtime, C: DeserializeOwned>(
 pub struct Ytdlp<R: Runtime>(PluginHandle<R>);
 
 impl<R: Runtime> Ytdlp<R> {
+  pub fn download_location(&self) -> crate::Result<DownloadLocation> {
+    self.0.run_mobile_plugin("getDownloadLocation", ()).map_err(Into::into)
+  }
+
+  pub fn select_download_location(&self) -> crate::Result<DownloadLocation> {
+    self.0.run_mobile_plugin("selectDownloadLocation", ()).map_err(Into::into)
+  }
+
   pub fn ping(&self, payload: PingRequest) -> crate::Result<PingResponse> {
     self
       .0

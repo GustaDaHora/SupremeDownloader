@@ -23,3 +23,10 @@ pub struct DownloadRequest {
   pub audio_quality: String,
   pub on_event: tauri::ipc::Channel<serde_json::Value>,
 }
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadLocation {
+  pub uri: String,
+  pub label: String,
+}

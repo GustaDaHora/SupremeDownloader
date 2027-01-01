@@ -73,6 +73,7 @@ struct ToolStatus {
     ffmpeg: bool,
     platform: String,
     default_directory: String,
+    directory_label: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -133,13 +134,17 @@ fn tool_works(path: &Path) -> bool {
 #[tauri::command]
 fn tool_status(app: tauri::AppHandle) -> Result<ToolStatus, String> {
     #[cfg(target_os = "android")]
-    let directory = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let location = app.ytdlp().download_location().map_err(|e| e.to_string())?;
     #[cfg(not(target_os = "android"))]
     let directory = app
         .path()
         .download_dir()
         .or_else(|_| app.path().app_data_dir())
         .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "android")]
+    let (default_directory, directory_label) = (location.uri, location.label);
+    #[cfg(not(target_os = "android"))]
+    let (default_directory, directory_label) = (directory.to_string_lossy().into_owned(), directory.to_string_lossy().into_owned());
     #[cfg(target_os = "android")]
     let (yt_dlp, ffmpeg) = (true, true);
     #[cfg(not(target_os = "android"))]
@@ -148,8 +153,15 @@ fn tool_status(app: tauri::AppHandle) -> Result<ToolStatus, String> {
         yt_dlp,
         ffmpeg,
         platform: if cfg!(target_os = "android") { "android" } else { std::env::consts::OS }.to_string(),
-        default_directory: directory.to_string_lossy().into_owned(),
+        default_directory,
+        directory_label,
     })
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+fn select_download_location(app: tauri::AppHandle) -> Result<tauri_plugin_ytdlp::DownloadLocation, String> {
+    app.ytdlp().select_download_location().map_err(|e| e.to_string())
 }
 
 
@@ -237,6 +249,23 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(target_os = "android")]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        tool_status,
+        install_managed_tools,
+        start_download,
+        log_frontend,
+        export_debug_log,
+        select_download_location
+    ]);
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        tool_status,
+        install_managed_tools,
+        start_download,
+        log_frontend,
+        export_debug_log
+    ]);
     builder
         .setup(|app| {
             let log_path = app.path().app_log_dir()?.join("application.log");
@@ -257,13 +286,6 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            tool_status,
-            install_managed_tools,
-            start_download,
-            log_frontend,
-            export_debug_log
-        ])
         .run(tauri::generate_context!())
         .expect("failed to start Supreme Downloader");
 }
