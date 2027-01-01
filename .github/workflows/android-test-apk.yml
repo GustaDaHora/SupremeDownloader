@@ -1,0 +1,90 @@
+name: Android test APK
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Release tag to attach the test APK to (defaults to the latest release)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-test-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Select release tag
+        id: release
+        uses: actions/github-script@v8
+        env:
+          REQUESTED_TAG: ${{ inputs.tag_name }}
+        with:
+          script: |
+            const requestedTag = process.env.REQUESTED_TAG?.trim();
+            const tag = requestedTag || (await github.rest.repos.getLatestRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+            })).data.tag_name;
+            core.setOutput('tag', tag);
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK and NDK
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;28.2.13676358"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev
+
+      - run: npm ci
+
+      - name: Set Android version and build APK
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          VERSION_CODE="$(node -e "const [major, minor, patch] = process.argv[1].split('.').map(Number); process.stdout.write(String(major * 1000000 + minor * 1000 + patch))" "$VERSION")"
+          sed -i "s/^tauri.android.versionName=.*/tauri.android.versionName=$VERSION/" src-tauri/gen/android/app/tauri.properties
+          sed -i "s/^tauri.android.versionCode=.*/tauri.android.versionCode=$VERSION_CODE/" src-tauri/gen/android/app/tauri.properties
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          npm run tauri android build -- --apk --debug --target aarch64
+
+      - name: Prepare release asset
+        run: |
+          mkdir -p release-assets
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk \
+            "release-assets/SupremeDownloader-${{ steps.release.outputs.tag }}-android-arm64-debug.apk"
+
+      - uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          files: release-assets/*.apk
+          fail_on_unmatched_files: true
