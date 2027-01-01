@@ -83,10 +83,8 @@ jobs:
           cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk \
             "release-assets/SupremeDownloader-${{ steps.release.outputs.tag }}-android-arm64-debug.apk"
 
-      - uses: softprops/action-gh-release@v2
+      - name: Upload APK to release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          files: release-assets/*.apk
-          fail_on_unmatched_files: true
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.release.outputs.tag }}
+        run: gh release upload "$TAG_NAME" release-assets/*.apk --clobber
