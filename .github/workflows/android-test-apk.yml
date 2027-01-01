@@ -66,12 +66,8 @@ jobs:
 
       - run: npm ci
 
-      - name: Set Android version and build APK
+      - name: Build APK
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          VERSION_CODE="$(node -e "const [major, minor, patch] = process.argv[1].split('.').map(Number); process.stdout.write(String(major * 1000000 + minor * 1000 + patch))" "$VERSION")"
-          sed -i "s/^tauri.android.versionName=.*/tauri.android.versionName=$VERSION/" src-tauri/gen/android/app/tauri.properties
-          sed -i "s/^tauri.android.versionCode=.*/tauri.android.versionCode=$VERSION_CODE/" src-tauri/gen/android/app/tauri.properties
           echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           npm run tauri android build -- --apk --debug --target aarch64
 
