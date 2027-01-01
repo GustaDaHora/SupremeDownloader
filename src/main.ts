@@ -71,14 +71,17 @@ try {
   directory = status.default_directory;
   byId("folder-label").textContent = directory;
   byId("platform").textContent = status.platform;
+  document.body.classList.toggle("android", status.platform === "android");
   const missing = [!status.yt_dlp && "yt-dlp", !status.ffmpeg && "FFmpeg"].filter(Boolean);
   byId("tools-status").textContent = missing.length ? `Faltando: ${missing.join(" e ")}` : "Dependências prontas";
   byId("tool-detail").textContent = missing.length ? `Faltam ${missing.join(" e ")}. Instalação automática disponível.` : "yt-dlp e FFmpeg prontos para uso.";
   document.querySelector("footer")?.classList.toggle("warning", missing.length > 0);
   if (status.platform === "android") {
-    byId("install-tools").setAttribute("disabled", "true");
-    byId("install-tools").textContent = "Android pendente";
-    byId("tool-detail").textContent = "Requer builds Android próprios; ver instruções no README.";
+    byId("install-tools").textContent = "Atualizar yt-dlp";
+    byId("tool-detail").textContent = "FFmpeg incluído no aplicativo. Toque para atualizar yt-dlp.";
+    byId<HTMLButtonElement>("choose-folder").classList.add("hidden");
+    document.querySelector('.format-card input[value="video"]')?.closest(".format-card")?.classList.add("hidden");
+    document.querySelector(".destination-copy small")!.textContent = "Pasta privada do aplicativo";
   } else {
     void checkForUpdates();
   }
@@ -146,11 +149,18 @@ await listen<string>("tools-install-error", ({ payload }) => {
 });
 byId<HTMLButtonElement>("install-tools").addEventListener("click", async () => {
   byId<HTMLButtonElement>("install-tools").disabled = true;
-  byId("tool-detail").textContent = "Preparando instalação…";
+  const android = byId("platform").textContent === "android";
+  byId("tool-detail").textContent = android ? "Atualizando yt-dlp…" : "Preparando instalação…";
   try { await invoke("install_managed_tools"); }
   catch (error) {
     byId<HTMLButtonElement>("install-tools").disabled = false;
     showNotice(String(error), "error");
+    return;
+  }
+  if (android) {
+    byId<HTMLButtonElement>("install-tools").disabled = false;
+    byId("tool-detail").textContent = "yt-dlp atualizado.";
+    showNotice("yt-dlp atualizado com sucesso.", "success");
   }
 });
 

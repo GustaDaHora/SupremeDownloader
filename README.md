@@ -6,7 +6,7 @@ Aplicativo multiplataforma em Tauri v2 com interface em TypeScript e backend Rus
 
 - **Windows:** instalação gerenciada para x64 e ARM64, com yt-dlp oficial e build estático de FFmpeg.
 - **Arch Linux:** instalação gerenciada para x86_64 e aarch64; também reconhece ferramentas do sistema pelo `PATH`. O Arch ainda precisa das dependências nativas de desenvolvimento do Tauri.
-- **Android:** interface e código permanecem na mesma base, mas o botão de instalação fica desativado. É necessário compilar yt-dlp/Python/runtime JS e FFmpeg para Android, empacotar as bibliotecas por ABI (arm64-v8a, armeabi-v7a e/ou x86_64) e resolver o armazenamento com APIs Android. Executáveis Linux não rodam no Android. Não há instalador Android implementado nesta etapa.
+- **Android:** a primeira integração nativa de download está em andamento pelo `youtubedl-android` 0.18.1 e pelo plugin Tauri local em `src-tauri/plugins/ytdlp`. O plugin já contém as chamadas de download e atualização e grava na pasta privada do app. A publicação em Downloads, serviço/notificação em segundo plano, compartilhamento de links e APK assinado ainda precisam ser implementados. SDK e NDK Android são necessários para gerar ou compilar `src-tauri/gen/android`.
 
 As ferramentas são baixadas das publicações oficiais do [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) e de [FFmpeg Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases). A instalação automática precisa de conexão à internet e usa `curl` (no Windows, o curl incluído no sistema) e `tar` no Linux para extrair o pacote FFmpeg. O build Windows do FFmpeg é grande (aproximadamente 200 MB); o Linux também baixa um pacote de dezenas de MB.
 
@@ -42,6 +42,8 @@ npm run tauri android init
 npm run tauri android dev
 npm run tauri android build
 ```
+
+O alvo Rust Android é `aarch64-linux-android`; instale-o com `rustup target add aarch64-linux-android`. O plugin Android depende de youtubedl-android sob GPL-3.0, então escolha uma licença compatível para o projeto antes de distribuir um APK.
 
 Para criar os alvos Android a partir de uma instalação nova do Rust, siga a seção Android do guia oficial do Tauri v2. Builds Windows devem ser feitas em Windows; Arch Linux deve ser compilado em um ambiente Linux com WebKitGTK disponível.
 

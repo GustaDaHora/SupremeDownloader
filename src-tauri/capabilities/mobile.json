@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "mobile",
+  "description": "Permissões do aplicativo Android",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["core:default", "opener:default", "ytdlp:default"]
+}

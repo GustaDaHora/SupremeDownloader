@@ -3434,6 +3434,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "tauri-plugin-ytdlp",
  "xz2",
  "zip 2.6.1",
 ]
@@ -3838,6 +3839,17 @@ dependencies = [
  "url",
  "windows-sys 0.61.2",
  "zip 9.10.1",
+]
+
+[[package]]
+name = "tauri-plugin-ytdlp"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
